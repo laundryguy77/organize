@@ -8,6 +8,13 @@
 
 set -euo pipefail
 
+# Detect bash version for compatibility
+BASH_MAJOR="${BASH_VERSINFO[0]}"
+USE_MODERN_BASH=false
+if [[ "$BASH_MAJOR" -ge 4 ]]; then
+    USE_MODERN_BASH=true
+fi
+
 # Configuration
 DOWNLOADS_DIR="$(pwd)"
 SCRIPT_NAME="$(basename "$0")"
@@ -23,51 +30,127 @@ while getopts "n" opt; do
 done
 
 # Category definitions (extension -> folder)
-declare -A EXT_MAP=(
-    # Images
-    [jpg]="Images" [jpeg]="Images" [png]="Images" [gif]="Images"
-    [bmp]="Images" [svg]="Images" [webp]="Images" [ico]="Images"
-    [tiff]="Images" [heic]="Images"
+# Use associative array on bash 4+, fallback function on bash 3.x
+if [[ "$USE_MODERN_BASH" == true ]]; then
+    declare -A EXT_MAP=(
+        # Images
+        [jpg]="Images" [jpeg]="Images" [png]="Images" [gif]="Images"
+        [bmp]="Images" [svg]="Images" [webp]="Images" [ico]="Images"
+        [tiff]="Images" [heic]="Images"
 
-    # Documents
-    [pdf]="Documents" [doc]="Documents" [docx]="Documents" [txt]="Documents"
-    [odt]="Documents" [rtf]="Documents" [md]="Documents" [markdown]="Documents"
+        # Documents
+        [pdf]="Documents" [doc]="Documents" [docx]="Documents" [txt]="Documents"
+        [odt]="Documents" [rtf]="Documents" [md]="Documents" [markdown]="Documents"
 
-    # Compressed
-    [zip]="Compressed" [tar]="Compressed" [gz]="Compressed" [tgz]="Compressed"
-    [bz2]="Compressed" [xz]="Compressed" [7z]="Compressed" [rar]="Compressed"
+        # Compressed
+        [zip]="Compressed" [tar]="Compressed" [gz]="Compressed" [tgz]="Compressed"
+        [bz2]="Compressed" [xz]="Compressed" [7z]="Compressed" [rar]="Compressed"
 
-    # Disk Images
-    [iso]="DiskImages" [img]="DiskImages" [dmg]="DiskImages"
-    [vmdk]="DiskImages" [vhd]="DiskImages" [qcow2]="DiskImages"
+        # Disk Images
+        [iso]="DiskImages" [img]="DiskImages" [dmg]="DiskImages"
+        [vmdk]="DiskImages" [vhd]="DiskImages" [qcow2]="DiskImages"
 
-    # Executables
-    [sh]="Executables" [appimage]="Executables" [deb]="Executables"
-    [rpm]="Executables" [exe]="Executables" [msi]="Executables"
-    [bin]="Executables" [run]="Executables"
+        # Executables
+        [sh]="Executables" [appimage]="Executables" [deb]="Executables"
+        [rpm]="Executables" [exe]="Executables" [msi]="Executables"
+        [bin]="Executables" [run]="Executables"
 
-    # Structured Data
-    [json]="Structured_Data" [jsonl]="Structured_Data" [xml]="Structured_Data"
-    [csv]="Structured_Data" [yaml]="Structured_Data" [yml]="Structured_Data"
-    [html]="Structured_Data" [har]="Structured_Data" [toml]="Structured_Data"
+        # Structured Data
+        [json]="Structured_Data" [jsonl]="Structured_Data" [xml]="Structured_Data"
+        [csv]="Structured_Data" [yaml]="Structured_Data" [yml]="Structured_Data"
+        [html]="Structured_Data" [har]="Structured_Data" [toml]="Structured_Data"
 
-    # Media
-    [mp4]="Media" [mkv]="Media" [avi]="Media" [mov]="Media"
-    [mp3]="Media" [wav]="Media" [flac]="Media" [ogg]="Media" [webm]="Media"
+        # Media
+        [mp4]="Media" [mkv]="Media" [avi]="Media" [mov]="Media"
+        [mp3]="Media" [wav]="Media" [flac]="Media" [ogg]="Media" [webm]="Media"
 
-    # 3D Models
-    [stl]="3D_Models" [obj]="3D_Models" [blend]="3D_Models"
-    [fbx]="3D_Models" [3ds]="3D_Models"
+        # 3D Models
+        [stl]="3D_Models" [obj]="3D_Models" [blend]="3D_Models"
+        [fbx]="3D_Models" [3ds]="3D_Models"
 
-    # Torrents
-    [torrent]="Torrents"
-)
+        # Torrents
+        [torrent]="Torrents"
+    )
+fi
+
+# Fallback function for bash 3.x extension lookup
+get_ext_category() {
+    local ext="$1"
+    case "$ext" in
+        # Images
+        jpg|jpeg|png|gif|bmp|svg|webp|ico|tiff|heic) echo "Images" ;;
+        # Documents
+        pdf|doc|docx|txt|odt|rtf|md|markdown) echo "Documents" ;;
+        # Compressed
+        zip|tar|gz|tgz|bz2|xz|7z|rar) echo "Compressed" ;;
+        # Disk Images
+        iso|img|dmg|vmdk|vhd|qcow2) echo "DiskImages" ;;
+        # Executables
+        sh|appimage|deb|rpm|exe|msi|bin|run) echo "Executables" ;;
+        # Structured Data
+        json|jsonl|xml|csv|yaml|yml|html|har|toml) echo "Structured_Data" ;;
+        # Media
+        mp4|mkv|avi|mov|mp3|wav|flac|ogg|webm) echo "Media" ;;
+        # 3D Models
+        stl|obj|blend|fbx|3ds) echo "3D_Models" ;;
+        # Torrents
+        torrent) echo "Torrents" ;;
+        # Unknown
+        *) echo "" ;;
+    esac
+}
+
+# Cross-platform lowercase conversion
+to_lowercase() {
+    if [[ "$USE_MODERN_BASH" == true ]]; then
+        echo "${1,,}"
+    else
+        echo "$1" | tr '[:upper:]' '[:lower:]'
+    fi
+}
 
 # Counters
-declare -A CATEGORY_COUNTS
+if [[ "$USE_MODERN_BASH" == true ]]; then
+    declare -A CATEGORY_COUNTS
+fi
+CATEGORY_COUNTS_FILE=""
 TOTAL_MOVED=0
 TOTAL_SKIPPED=0
 DIRS_MOVED=0
+
+# Initialize category counts (bash 3.x uses temp file)
+init_category_counts() {
+    if [[ "$USE_MODERN_BASH" == false ]]; then
+        CATEGORY_COUNTS_FILE=$(mktemp)
+        trap 'rm -f "$CATEGORY_COUNTS_FILE"' EXIT
+    fi
+}
+
+# Increment category count
+increment_category_count() {
+    local category="$1"
+    if [[ "$USE_MODERN_BASH" == true ]]; then
+        CATEGORY_COUNTS[$category]=$((${CATEGORY_COUNTS[$category]:-0} + 1))
+    else
+        echo "$category" >> "$CATEGORY_COUNTS_FILE"
+    fi
+}
+
+# Print category summary
+print_category_summary() {
+    if [[ "$USE_MODERN_BASH" == true ]]; then
+        for category in "${!CATEGORY_COUNTS[@]}"; do
+            log "  $category: ${CATEGORY_COUNTS[$category]}"
+        done | sort
+    else
+        if [[ -f "$CATEGORY_COUNTS_FILE" ]]; then
+            sort "$CATEGORY_COUNTS_FILE" | uniq -c | while read count category; do
+                log "  $category: $count"
+            done
+            rm -f "$CATEGORY_COUNTS_FILE"
+        fi
+    fi
+}
 
 # Logging function
 log() {
@@ -117,11 +200,18 @@ get_category() {
 
     # Get extension (lowercase)
     local ext="${filename##*.}"
-    ext="${ext,,}"  # Convert to lowercase
+    ext=$(to_lowercase "$ext")
 
-    # Check if extension is in our map
-    if [[ -n "${EXT_MAP[$ext]:-}" ]]; then
-        echo "${EXT_MAP[$ext]}"
+    # Check if extension is in our map (version-aware)
+    local category_match=""
+    if [[ "$USE_MODERN_BASH" == true ]]; then
+        category_match="${EXT_MAP[$ext]:-}"
+    else
+        category_match=$(get_ext_category "$ext")
+    fi
+
+    if [[ -n "$category_match" ]]; then
+        echo "$category_match"
         return
     fi
 
@@ -130,7 +220,7 @@ get_category() {
     file_type=$(file -b "$filepath" 2>/dev/null || echo "unknown")
 
     case "$file_type" in
-        *ELF*executable*|*ELF*shared*)
+        *ELF*executable*|*ELF*shared*|*Mach-O*executable*|*Mach-O*64-bit*)
             echo "Executables"
             return
             ;;
@@ -180,7 +270,7 @@ move_file() {
     fi
 
     # Update counters
-    CATEGORY_COUNTS[$category]=$((${CATEGORY_COUNTS[$category]:-0} + 1))
+    increment_category_count "$category"
     TOTAL_MOVED=$((TOTAL_MOVED + 1))
 }
 
@@ -207,8 +297,33 @@ move_directory() {
     DIRS_MOVED=$((DIRS_MOVED + 1))
 }
 
+# Move macOS .app bundle to Applications folder
+move_app_bundle() {
+    local apppath="$1"
+    local appname="$(basename "$apppath")"
+    local dest_dir="$DOWNLOADS_DIR/Applications"
+
+    if [[ "$DRY_RUN" == false ]]; then
+        mkdir -p "$dest_dir"
+    fi
+
+    local dest_path
+    dest_path=$(get_unique_path "$dest_dir" "$appname")
+
+    if [[ "$DRY_RUN" == true ]]; then
+        log "[DRY-RUN] Would move app: $appname -> Applications/"
+    else
+        mv "$apppath" "$dest_path"
+        log "Moved app: $appname -> Applications/"
+    fi
+
+    increment_category_count "Applications"
+    TOTAL_MOVED=$((TOTAL_MOVED + 1))
+}
+
 # Main execution
 main() {
+    init_category_counts
     log "=========================================="
     log "Downloads Organizer - Started"
     if [[ "$DRY_RUN" == true ]]; then
@@ -222,7 +337,7 @@ main() {
     local -a CATEGORY_FOLDERS=(
         "Images" "Documents" "Compressed" "DiskImages" "Executables"
         "Structured_Data" "Media" "3D_Models" "Torrents" "Maybe_Trash"
-        "Directories"
+        "Directories" "Applications"
     )
 
     # Process files first
@@ -266,6 +381,12 @@ main() {
                 continue
             fi
 
+            # Handle macOS .app bundles
+            if [[ "$basename" == *.app ]]; then
+                move_app_bundle "$item"
+                continue
+            fi
+
             # Move non-category directory
             move_directory "$item"
             continue
@@ -298,9 +419,7 @@ main() {
     log "Total items skipped: $TOTAL_SKIPPED"
     log ""
     log "Files by category:"
-    for category in "${!CATEGORY_COUNTS[@]}"; do
-        log "  $category: ${CATEGORY_COUNTS[$category]}"
-    done | sort
+    print_category_summary
 
     if [[ "$DRY_RUN" == false ]]; then
         log ""
