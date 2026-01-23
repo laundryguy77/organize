@@ -122,6 +122,7 @@ DIRS_MOVED=0
 init_category_counts() {
     if [[ "$USE_MODERN_BASH" == false ]]; then
         CATEGORY_COUNTS_FILE=$(mktemp)
+        trap 'rm -f "$CATEGORY_COUNTS_FILE"' EXIT
     fi
 }
 
@@ -219,7 +220,7 @@ get_category() {
     file_type=$(file -b "$filepath" 2>/dev/null || echo "unknown")
 
     case "$file_type" in
-        *ELF*executable*|*ELF*shared*)
+        *ELF*executable*|*ELF*shared*|*Mach-O*executable*|*Mach-O*64-bit*)
             echo "Executables"
             return
             ;;
@@ -296,6 +297,30 @@ move_directory() {
     DIRS_MOVED=$((DIRS_MOVED + 1))
 }
 
+# Move macOS .app bundle to Applications folder
+move_app_bundle() {
+    local apppath="$1"
+    local appname="$(basename "$apppath")"
+    local dest_dir="$DOWNLOADS_DIR/Applications"
+
+    if [[ "$DRY_RUN" == false ]]; then
+        mkdir -p "$dest_dir"
+    fi
+
+    local dest_path
+    dest_path=$(get_unique_path "$dest_dir" "$appname")
+
+    if [[ "$DRY_RUN" == true ]]; then
+        log "[DRY-RUN] Would move app: $appname -> Applications/"
+    else
+        mv "$apppath" "$dest_path"
+        log "Moved app: $appname -> Applications/"
+    fi
+
+    increment_category_count "Applications"
+    TOTAL_MOVED=$((TOTAL_MOVED + 1))
+}
+
 # Main execution
 main() {
     init_category_counts
@@ -312,7 +337,7 @@ main() {
     local -a CATEGORY_FOLDERS=(
         "Images" "Documents" "Compressed" "DiskImages" "Executables"
         "Structured_Data" "Media" "3D_Models" "Torrents" "Maybe_Trash"
-        "Directories"
+        "Directories" "Applications"
     )
 
     # Process files first
@@ -353,6 +378,12 @@ main() {
             if [[ "$is_category" == true ]]; then
                 log "Skipping category folder: $basename"
                 TOTAL_SKIPPED=$((TOTAL_SKIPPED + 1))
+                continue
+            fi
+
+            # Handle macOS .app bundles
+            if [[ "$basename" == *.app ]]; then
+                move_app_bundle "$item"
                 continue
             fi
 
